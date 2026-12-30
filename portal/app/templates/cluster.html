@@ -54,8 +54,7 @@
           {% if not h.model_id %}<span class="tag">직접 입력</span>{% endif %}</td>
         <td class="num mono">{{ h.quantity }}</td>
         <td class="mono dim">{{ h.capacity_note or '—' }}</td>
-        {% set f = fill.get((h.kind, h.model_name), 0) %}
-        <td class="num mono {% if f < h.quantity %}dim{% endif %}">{{ f }} / {{ h.quantity }}</td>
+        <td class="num mono {% if h.filled < h.quantity %}dim{% endif %}">{{ h.filled }} / {{ h.quantity }}</td>
       </tr>
       {% endfor %}
     </tbody>

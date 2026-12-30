@@ -375,12 +375,29 @@ def capacity_delete(cluster_id: int, snapshot_id: int, db: Session = Depends(get
 #   (수량 3 → 2 로 줄이면 3호기 시리얼은 지워진다. 화면에서 보이므로 알 수 있다.)
 
 
+def assign_seq(hardware: list[dict]) -> list[dict]:
+    """장비 행마다 호기 번호(seqs)를 붙인다. 같은 모델이 여러 줄이면 이어서 센다.
+
+    1대짜리 세 줄이면 1·2·3호기다. 줄마다 1호기부터 세면 (kind, model_name, seq)
+    가 겹쳐서, 한 장비의 시리얼이 여러 칸에 보이고 저장은 uk_unit 에 걸려 500 이 난다.
+
+    대소문자만 다른 이름도 같은 모델로 센다. DB 의 UNIQUE 가 둘을 같다고 보기 때문이다.
+    """
+    last: dict[tuple, int] = {}
+    for h in hardware:
+        key = (h["kind"], h["model_name"].casefold())
+        start = last.get(key, 0) + 1
+        last[key] = start + int(h["quantity"]) - 1
+        h["seqs"] = range(start, last[key] + 1)
+    return hardware
+
+
 def _hw_rows(db, cluster_id: int) -> list[dict]:
-    return rows(db, """
+    return assign_seq(rows(db, """
         SELECT kind, model_name, quantity
         FROM cluster_hardware WHERE cluster_id = :id
         ORDER BY FIELD(kind,'C','D','E','S'), sort_order, id
-    """, id=cluster_id)
+    """, id=cluster_id))
 
 
 @router.get("/cluster/{cluster_id}/edit/units", response_class=HTMLResponse)
@@ -399,7 +416,7 @@ def units_form(cluster_id: int, request: Request, db: Session = Depends(get_db))
     used: set[tuple] = set()
     for h in _hw_rows(db, cluster_id):
         units = []
-        for seq in range(1, int(h["quantity"]) + 1):
+        for seq in h["seqs"]:
             key = (h["kind"], h["model_name"], seq)
             used.add(key)
             u = by_key.get(key) or {}
@@ -435,6 +452,12 @@ async def units_save(cluster_id: int, request: Request, db: Session = Depends(ge
     serials  = f.getlist("u_serial")
     parts    = f.getlist("u_part")
     remarks  = f.getlist("u_remark")
+
+    # 칸이 겹친 채로 넘어오면 저장할 수 없다. 장비 목록이 바뀌기 전에 열어 둔 화면이다.
+    if len({k.casefold() for k in keys}) != len(keys):
+        return _units_err(cluster_id,
+                          "화면이 오래되어 같은 호기 칸이 겹쳤습니다. "
+                          "지금 다시 불러온 화면에서 입력해 주세요")
 
     parsed: list[dict] = []
     seen: dict[str, str] = {}
