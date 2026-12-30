@@ -27,7 +27,7 @@ BASE_DIR = Path(__file__).resolve().parent
 # 이미지 태그만으로는 알 수 없다 — 같은 태그로 덮어 빌드하거나, 예전 소스로
 # 새 태그를 빌드하면 태그와 내용이 어긋난다. 실제로 그 때문에 한 번 헤맸다.
 #   확인: curl -s http://<호스트>/healthz
-APP_VERSION = "2026-12-30.1"   # 같은 모델이 여러 줄일 때 시리얼 저장 오류 수정
+APP_VERSION = "2026-12-30.2"   # 위키 발행 화면에 전체 현황이 최신인지 표시
 
 app = FastAPI(title="VAST 고객사 사용현황",
               docs_url="/api/docs", openapi_url="/api/openapi.json")

@@ -1,0 +1,16 @@
+{% set names = changes[:5] %}
+<div class="note {% if error or changes or (last and last.status == 'FAILED') %}warnbox{% endif %}" style="white-space:normal">
+  {% if error %}
+  <b>최신인지 확인하지 못했습니다.</b>
+  <p>{{ error }}</p>
+  {% elif changes %}
+  <b>발행 필요 — 위키와 다른 곳 {{ changes | length }}곳</b>
+  <p>{{ names | join(', ') }}{% if changes | length > 5 %} 외 {{ changes | length - 5 }}곳{% endif %}</p>
+  {% else %}
+  <b>최신입니다.</b> 위키 내용이 포털과 같습니다.
+  {% endif %}
+  {% if last and last.status == 'FAILED' %}
+  <p>마지막 발행이 실패했습니다 ({{ last.published_at }}): {{ last.message or '사유 없음' }}</p>
+  {% endif %}
+  <p class="dim">마지막 발행: {% if last_ok %}{{ last_ok.published_at }}{% if last_ok.published_by %} · {{ last_ok.published_by }}{% endif %}{% else %}기록 없음{% endif %}</p>
+</div>
