@@ -27,7 +27,7 @@ BASE_DIR = Path(__file__).resolve().parent
 # 이미지 태그만으로는 알 수 없다 — 같은 태그로 덮어 빌드하거나, 예전 소스로
 # 새 태그를 빌드하면 태그와 내용이 어긋난다. 실제로 그 때문에 한 번 헤맸다.
 #   확인: curl -s http://<호스트>/healthz
-APP_VERSION = "2026-10-22.1"   # 전체 현황 열을 포털 목록과 동일하게, 표 폭 확대
+APP_VERSION = "2026-12-30.1"   # 같은 모델이 여러 줄일 때 시리얼 저장 오류 수정
 
 app = FastAPI(title="VAST 고객사 사용현황",
               docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -313,6 +313,21 @@ def cluster_detail(cluster_id: int, request: Request, db: Session = Depends(get_
     if not basic:
         raise HTTPException(404, "클러스터를 찾을 수 없습니다")
 
+    hardware = routes_data.assign_seq(rows(db, """
+        SELECT * FROM cluster_hardware WHERE cluster_id = :id
+        ORDER BY FIELD(kind,'C','D','E','S'), sort_order, id
+    """, id=cluster_id))
+    units = rows(db, """
+        SELECT kind, model_name, seq, serial_no, part_no, remark
+        FROM hardware_unit WHERE cluster_id = :id
+        ORDER BY FIELD(kind,'C','D','E','S'), model_name, seq
+    """, id=cluster_id)
+    # 장비 행마다 '몇 대 중 몇 대 등록' 을 보여준다. 같은 모델이 여러 줄이면
+    # 모델 합계가 아니라 그 줄이 맡은 호기만 센다(1대짜리 줄에 '3 / 1' 이 뜨지 않게).
+    have = {(u["kind"], u["model_name"], u["seq"]) for u in units if u["serial_no"]}
+    for h in hardware:
+        h["filled"] = sum((h["kind"], h["model_name"], s) in have for s in h["seqs"])
+
     return templates.TemplateResponse(request=request, name="cluster.html", context={
         "basic": basic,
         "spec": one(db, """
@@ -321,20 +336,8 @@ def cluster_detail(cluster_id: int, request: Request, db: Session = Depends(get_
             WHERE c.id = :id
         """, id=cluster_id),
         "kind_label": KIND_LABEL,
-        "hardware": rows(db, """
-            SELECT * FROM cluster_hardware WHERE cluster_id = :id
-            ORDER BY FIELD(kind,'C','D','E','S'), sort_order, id
-        """, id=cluster_id),
-        "units": rows(db, """
-            SELECT kind, model_name, seq, serial_no, part_no, remark
-            FROM hardware_unit WHERE cluster_id = :id
-            ORDER BY FIELD(kind,'C','D','E','S'), model_name, seq
-        """, id=cluster_id),
-        # 장비 행마다 '몇 대 중 몇 대 등록' 을 보여주기 위한 집계
-        "fill": {(r["kind"], r["model_name"]): r["filled"] for r in rows(db, """
-            SELECT kind, model_name, filled FROM v_hardware_unit_fill
-            WHERE cluster_id = :id
-        """, id=cluster_id)},
+        "hardware": hardware,
+        "units": units,
         "protocols": [r["protocol"] for r in rows(
             db, "SELECT protocol FROM cluster_protocol WHERE cluster_id=:id", id=cluster_id)],
         "service_types": [r["service_type"] for r in rows(
