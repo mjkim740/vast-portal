@@ -4,6 +4,7 @@
   GET  /cluster/{id}/publish   미리보기 — 생성될 본문과 대상 페이지를 보여준다
   POST /cluster/{id}/publish   발행 — 성공/실패 모두 publish_log 에 남긴다
   GET  /publish                발행이 밀린 클러스터 목록 (v_publish_pending)
+  GET  /publish/overview/state 전체 현황이 최신인지 (/publish 화면이 나중에 불러온다)
 
 설계 판단
   - 발행은 성공해도 실패해도 반드시 publish_log 에 한 줄 남는다.
@@ -322,7 +323,7 @@ def _wiki_state(page_id: str) -> dict:
     return {
         "id": cur["id"], "title": cur["title"], "url": cur["url"],
         "version": cur["version"], "status": cur["status"],
-        "rows": page_body.count_table_rows(body),
+        "rows": page_body.count_table_rows(body), "body": body,
     }
 
 
@@ -362,6 +363,33 @@ def overview_preview(request: Request, db: Session = Depends(get_db)):
                 ORDER BY id DESC LIMIT 10
             """),
         })
+
+
+@router.get("/publish/overview/state", response_class=HTMLResponse)
+def overview_state(request: Request, db: Session = Depends(get_db)):
+    """전체 현황이 최신인지. 위키를 읽느라 느릴 수 있어 /publish 와 따로 둔다.
+
+    이 페이지는 cluster_id 가 없어 v_publish_pending 에 잡히지 않는다. 그래서
+    뒤처져 있어도 /publish 에는 '모두 최신' 으로만 보였다.
+    """
+    from .main import templates
+
+    _, _, body = _overview(db)
+    wiki = _wiki_state(confluence.overview_page_id())
+    error = wiki.get("error")
+    if not error and wiki["status"] != "current":
+        error = "위키 페이지가 보관되었거나 휴지통에 있습니다."
+
+    log = """
+        SELECT published_at, status, message, published_by FROM publish_log
+        WHERE cluster_id IS NULL {} ORDER BY id DESC LIMIT 1
+    """
+    return templates.TemplateResponse(request=request, name="_overview_state.html", context={
+        "error": error,
+        "changes": [] if error else page_body.overview_changes(body, wiki["body"]),
+        "last_ok": one(db, log.format("AND status = 'OK'")),
+        "last": one(db, log.format("")),
+    })
 
 
 @router.post("/publish/overview")

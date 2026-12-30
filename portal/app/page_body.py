@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 import re
-from html import escape
+from html import escape, unescape
 
 from . import netparse
 
@@ -583,6 +583,56 @@ def overview_build(clusters: list[dict], memos: list[dict]) -> str:
 
 
 _TBODY = re.compile(r"<tbody[^>]*>(.*?)</tbody>", re.I | re.S)
+
+
+_THEAD = re.compile(r"<thead[^>]*>(.*?)</thead>", re.I | re.S)
+_TABLE = re.compile(r"<table\b.*?</table>", re.I | re.S)
+_CELL = re.compile(r"<t[dh]\b[^>]*>(.*?)</t[dh]>", re.I | re.S)
+_TAG = re.compile(r"<[^>]+>")
+_PAGE_ID = re.compile(r"pageId=(\d+)")
+
+
+def _words(storage: str) -> str:
+    return " ".join(unescape(_TAG.sub(" ", storage)).split())
+
+
+def _overview_parts(storage: str) -> tuple[list[str], list[tuple[str, tuple]], str]:
+    """현황 본문을 (열 이름, [(줄 이름, 비교할 값)], 표 밖의 글자) 로 나눈다."""
+    def squeeze(x: str) -> str:
+        return _words(x).replace(" ", "")
+
+    head = _THEAD.search(storage)
+    body = _TBODY.search(storage)
+    lines = []
+    for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>", body.group(1) if body else "", re.I | re.S):
+        cells = _CELL.findall(tr)
+        lines.append((" / ".join(_words(c) for c in cells[:2]),
+                      (*map(squeeze, cells), *_PAGE_ID.findall(tr))))
+    return ([squeeze(c) for c in _CELL.findall(head.group(1))] if head else [],
+            lines, squeeze(_TABLE.sub(" ", storage, count=1)))
+
+
+def overview_changes(body: str, wiki: str) -> list[str]:
+    """발행하면 위키에서 바뀌는 곳의 이름. 비어 있으면 위키가 최신이다.
+
+    수정 시각이 아니라 내용을 비교한다. 시리얼처럼 이 표에 나오지 않는 값만 고친
+    경우까지 '발행 필요' 라고 하면 아무도 믿지 않게 되고, 날짜가 지나 '(지연)' 이
+    붙는 것은 수정 시각으로는 알 수 없다.
+
+    Confluence 가 저장하면서 속성과 공백을 바꾸므로 글자와 링크 대상만 본다.
+    """
+    head, new, rest = _overview_parts(body)
+    old_head, old, old_rest = _overview_parts(wiki or "")
+
+    old_values = {v for _, v in old}
+    names = {n for n, _ in new}
+    out = [n for n, v in new if v not in old_values]
+    out += [f"{n} (위키에만 있음)" for n, _ in old if n not in names]
+    if head != old_head:
+        out.append("열 구성")
+    if rest != old_rest:
+        out.append("표 아래 메모·안내")
+    return out
 
 
 def count_table_rows(storage: str) -> int:
